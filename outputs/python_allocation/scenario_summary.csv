@@ -1,0 +1,5 @@
+scenario,obligors,mean_mu_theta,mean_pd,allocated_obligors,capital_weighted_pd,capital_weighted_eta,capital_weighted_score,effective_obligors,top_20_capital_share,top_allocated_sector,total_capital,source_scope
+DAPS,5000,0.250369,0.276879,5000,0.268718,0.058952,0.043126,1097.819,0.040445,CCS coal,100.0,global
+DiRe,5000,0.250972,0.276317,5000,0.267986,0.05896,0.043178,1097.388,0.040475,CCS coal,100.0,global
+HWTP,5000,0.266963,0.264679,5000,0.211044,0.059852,0.047531,590.14,0.122263,PV,100.0,global
+SWUC,5000,0.240567,0.285887,5000,0.275581,0.058904,0.042683,1062.052,0.043665,CCS coal,100.0,global

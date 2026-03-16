@@ -1,0 +1,4 @@
+Climate-aware capital allocation analysis completed.
+Eta formula: eta = r + a / b
+North America direct-impact fallback for DiRe: global_fallback
+Outputs written to: /Users/koroushemari/Documents/thesis/outputs

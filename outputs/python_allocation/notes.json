@@ -1,0 +1,28 @@
+{
+  "source_notes": [
+    "DAPS: global",
+    "DiRe: global",
+    "HWTP: global",
+    "SWUC: global"
+  ],
+  "eigenvalues": [
+    1.7686342340931263,
+    1.2313657659068733
+  ],
+  "eta_formula": "eta = r + eta_spread * minmax(winsorized(a / b))",
+  "pd_method": "analytic_gaussian",
+  "monte_carlo_draws": 1000000,
+  "allocation_method": "capped_softmax",
+  "n_obligors": 5000,
+  "loss_distribution_draws": 25000,
+  "loss_given_default": 1.0,
+  "sensitivity_rate_grid": [
+    0.0,
+    0.01,
+    0.02,
+    0.03,
+    0.04,
+    0.05
+  ],
+  "sensitivity_loss_distribution_draws": 5000
+}
