@@ -1,5 +1,7 @@
 # Climate-Aware Capital Allocation
 
+Note: this README describes the earlier R prototype. For the current Python workflow and the latest model changes, see [CHANGELOG.md](/Users/koroushemari/Documents/thesis/CHANGELOG.md) and [results_overview.md](/Users/koroushemari/Documents/thesis/outputs/python_allocation/results_overview.md).
+
 This workspace now includes an R implementation of the report-style climate-aware capital allocation pipeline:
 
 - input data from `ngfs/`
