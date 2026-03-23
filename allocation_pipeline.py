@@ -14,6 +14,48 @@ import numpy as np
 
 XML_NS = "http://schemas.openxmlformats.org/spreadsheetml/2006/main"
 SCENARIO_ORDER = ("DAPS", "DiRe", "HWTP", "SWUC")
+SCENARIO_STRESS_PARAMS = {
+    "DAPS": {
+        "tail_base": 0.55,
+        "tail_scale": 0.75,
+        "epl_base": 0.020,
+        "epl_cap": 0.100,
+        "theta_boost": 0.65,
+        "regime_threshold": 1.65,
+        "jump_scale": 0.55,
+        "lgd_jump_scale": 0.20,
+    },
+    "DiRe": {
+        "tail_base": 0.70,
+        "tail_scale": 0.95,
+        "epl_base": 0.028,
+        "epl_cap": 0.130,
+        "theta_boost": 0.90,
+        "regime_threshold": 1.55,
+        "jump_scale": 0.72,
+        "lgd_jump_scale": 0.26,
+    },
+    "HWTP": {
+        "tail_base": 0.25,
+        "tail_scale": 0.55,
+        "epl_base": 0.010,
+        "epl_cap": 0.070,
+        "theta_boost": 0.35,
+        "regime_threshold": 1.85,
+        "jump_scale": 0.28,
+        "lgd_jump_scale": 0.12,
+    },
+    "SWUC": {
+        "tail_base": 0.85,
+        "tail_scale": 1.15,
+        "epl_base": 0.024,
+        "epl_cap": 0.150,
+        "theta_boost": 1.10,
+        "regime_threshold": 1.25,
+        "jump_scale": 1.10,
+        "lgd_jump_scale": 0.38,
+    },
+}
 
 
 DEFAULT_CONFIG = {
@@ -41,14 +83,19 @@ DEFAULT_CONFIG = {
     "pd_method": "analytic_gaussian",
     "allocation_method": "capped_softmax",
     "allocation_temperature": 0.75,
-    "allocation_floor_mix": 0.02,
+    "allocation_floor_mix": 0.005,
     "loss_distribution_draws": 25_000,
     "loss_distribution_chunk_size": 1_000,
-    "loss_given_default": 1.0,
+    "loss_given_default": 0.45,
     "store_loss_distribution_rows": True,
     "store_obligor_rows": True,
     "sensitivity_rate_grid": [0.0, 0.01, 0.02, 0.03, 0.04, 0.05],
     "sensitivity_loss_distribution_draws": 5_000,
+    "tail_quantile": 0.90,
+    "hazard_tail_blend": 0.60,
+    "region_tail_blend": 0.35,
+    "pd_tail_scale": 0.22,
+    "regime_power": 1.35,
 }
 
 
@@ -158,10 +205,56 @@ def aggregate_mean(records: Iterable[Dict[str, object]], group_keys: Sequence[st
     return aggregated
 
 
-def prepare_direct_impacts(path: Path, raw_scenario: str, scenario_label: str, regions: Sequence[str], year_col: str) -> Dict[str, object]:
+def tail_blend(values: Iterable[float], quantile: float, blend: float) -> float:
+    arr = np.asarray(list(values), dtype=float)
+    if arr.size == 0:
+        return 0.0
+    arr = arr[np.isfinite(arr)]
+    if arr.size == 0:
+        return 0.0
+    arr = np.abs(arr)
+    arr = arr[arr > 1e-12]
+    if arr.size == 0:
+        return 0.0
+    mean_value = float(arr.mean())
+    tail_value = float(np.quantile(arr, quantile))
+    return (1.0 - blend) * mean_value + blend * tail_value
+
+
+def normalize_positive_scores(values: Sequence[float], upper_clip: float = 2.5) -> np.ndarray:
+    arr = np.asarray(values, dtype=float)
+    if arr.size == 0:
+        return arr
+    positive = arr[arr > 1e-12]
+    if positive.size == 0:
+        return np.zeros_like(arr)
+    center = float(np.quantile(positive, 0.5))
+    tail = float(np.quantile(positive, 0.9))
+    scale = max(tail - center, 1e-12)
+    normalized = np.clip((arr - center) / scale, 0.0, upper_clip)
+    return normalized
+
+
+def prepare_direct_impacts(
+    path: Path,
+    raw_scenarios: str | Sequence[str],
+    scenario_label: str,
+    regions: Sequence[str],
+    year_col: str,
+    cfg: Dict[str, object],
+) -> Dict[str, object]:
+    if isinstance(raw_scenarios, str):
+        raw_scenario_set = {raw_scenarios}
+    else:
+        raw_scenario_set = {str(item) for item in raw_scenarios}
+    params = SCENARIO_STRESS_PARAMS[scenario_label]
+    tail_quantile = float(cfg["tail_quantile"])
+    region_tail_blend = float(cfg["region_tail_blend"])
+    hazard_tail_blend = float(cfg["hazard_tail_blend"])
+
     parsed: List[Dict[str, object]] = []
     for row in iter_xlsx_dicts(path):
-        if row.get("Scenario") != raw_scenario:
+        if row.get("Scenario") not in raw_scenario_set:
             continue
         value = float(row.get(year_col) or 0.0)
         variable_parts = (row.get("Variable") or "").split("|")
@@ -191,16 +284,34 @@ def prepare_direct_impacts(path: Path, raw_scenario: str, scenario_label: str, r
         if record["shock"] == "labour_productivity_loss":
             record["shock"] = "productivity_loss"
 
-    regional_sector_shock = aggregate_mean(regional, ("region", "sector", "shock"), "value")
-    sector_shock = aggregate_mean(regional_sector_shock, ("sector", "shock"), "value")
-    lookup = {(row["sector"], row["shock"]): row["value"] for row in sector_shock}
-    sectors = sorted({row["sector"] for row in sector_shock})
+    grouped: Dict[tuple[str, str, str], List[float]] = {}
+    for record in regional:
+        key = (str(record["sector"]), str(record["shock"]), str(record["hazard"]))
+        grouped.setdefault(key, []).append(float(record["value"]))
+
+    hazard_aggregates: Dict[tuple[str, str], List[float]] = {}
+    for (sector, shock, _hazard), values in grouped.items():
+        hazard_value = tail_blend(values, quantile=tail_quantile, blend=region_tail_blend)
+        hazard_aggregates.setdefault((sector, shock), []).append(hazard_value)
+
+    lookup: Dict[tuple[str, str], float] = {}
+    sector_tail_sources: Dict[str, List[float]] = {}
+    for (sector, shock), values in hazard_aggregates.items():
+        aggregated_value = tail_blend(values, quantile=tail_quantile, blend=hazard_tail_blend)
+        lookup[(sector, shock)] = aggregated_value
+        sector_tail_sources.setdefault(sector, []).extend(values)
+
+    sectors = sorted({sector for sector, _shock in lookup})
 
     sector_rows = []
+    severity_scores: List[float] = []
+    hazard_scores: List[float] = []
     for sector in sectors:
         theta_1_raw = float(lookup.get((sector, "productivity_loss"), 0.0))
         theta_2_raw = float(lookup.get((sector, "production_lost"), 0.0))
         theta_3_raw = float(lookup.get((sector, "capital_destruction"), 0.0))
+        severity_scores.append(0.30 * theta_1_raw + 0.35 * theta_2_raw + 0.35 * theta_3_raw)
+        hazard_scores.append(tail_blend(sector_tail_sources.get(sector, []), quantile=tail_quantile, blend=hazard_tail_blend))
         sector_rows.append(
             {
                 "scenario": scenario_label,
@@ -211,15 +322,44 @@ def prepare_direct_impacts(path: Path, raw_scenario: str, scenario_label: str, r
                 "theta_1": -(theta_1_raw / 100.0),
                 "theta_2": -(theta_2_raw / 100.0),
                 "theta_3": -(theta_3_raw / 100.0),
-                "epl_fraction": 0.00001,
+                "ngfs_pd_proxy": 0.0,
                 "source_scope": source_scope,
             }
         )
 
+    severity_norm = normalize_positive_scores(severity_scores)
+    hazard_norm = normalize_positive_scores(hazard_scores)
+    for idx, row in enumerate(sector_rows):
+        composite = 0.6 * float(severity_norm[idx]) + 0.4 * float(hazard_norm[idx])
+        tail_intensity = params["tail_base"] + params["tail_scale"] * composite
+        damage_share = min(
+            (0.45 * row["theta_2_raw"] + 0.55 * row["theta_3_raw"]) / 100.0,
+            0.30,
+        )
+        epl_fraction = min(
+            params["epl_cap"],
+            params["epl_base"] + 0.015 * composite + 0.30 * damage_share,
+        )
+        lgd_stress = min(
+            1.5,
+            0.20 + 0.45 * composite + 0.25 * min(row["theta_3_raw"] / 2.0, 1.0),
+        )
+        row["tail_intensity"] = round(float(tail_intensity), 6)
+        row["epl_fraction"] = round(float(epl_fraction), 6)
+        row["lgd_stress"] = round(float(lgd_stress), 6)
+        row["theta_scale"] = round(float(1.0 + params["theta_boost"] * composite), 6)
+
     return {"scenario": scenario_label, "source_scope": source_scope, "sector_rows": sector_rows}
 
 
-def prepare_climacred(path: Path, raw_scenario: str, scenario_label: str, regions: Sequence[str], year_col: str) -> Dict[str, object]:
+def prepare_climacred(
+    path: Path,
+    raw_scenario: str,
+    scenario_label: str,
+    regions: Sequence[str],
+    year_col: str,
+    cfg: Dict[str, object],
+) -> Dict[str, object]:
     keep_prefixes = {
         "corporate_bond_spread_adjustment",
         "corporate_bond_price_rel_adjustment",
@@ -227,6 +367,7 @@ def prepare_climacred(path: Path, raw_scenario: str, scenario_label: str, region
         "baseline_pd",
         "pd_adjustment",
     }
+    params = SCENARIO_STRESS_PARAMS[scenario_label]
 
     parsed: List[Dict[str, object]] = []
     for row in iter_xlsx_dicts(path):
@@ -256,12 +397,33 @@ def prepare_climacred(path: Path, raw_scenario: str, scenario_label: str, region
     raw_baseline_pd = np.array([float(lookup.get((sector, "baseline_pd"), 0.0)) for sector in sectors])
     raw_pd_adjustment = np.array([float(lookup.get((sector, "pd_adjustment"), 0.0)) for sector in sectors])
 
-    raw_spread = winsorize(raw_spread)
-    raw_price = winsorize(raw_price)
-    raw_equity = winsorize(raw_equity)
+    raw_spread = winsorize(raw_spread, lower=0.02, upper=0.98)
+    raw_price = winsorize(raw_price, lower=0.02, upper=0.98)
+    raw_equity = winsorize(raw_equity, lower=0.02, upper=0.98)
+    raw_pd_adjustment = winsorize(raw_pd_adjustment, lower=0.02, upper=0.98)
+
+    downside_spread = np.maximum(raw_spread, 0.0)
+    downside_price = np.maximum(-raw_price, 0.0)
+    downside_equity = np.maximum(-raw_equity, 0.0)
+    combined_pd_proxy = np.maximum(raw_baseline_pd + raw_pd_adjustment, 0.0) / 100.0
+
+    spread_norm = normalize_positive_scores(downside_spread)
+    price_norm = normalize_positive_scores(downside_price)
+    equity_norm = normalize_positive_scores(downside_equity)
+    pd_norm = normalize_positive_scores(combined_pd_proxy)
+    composite_tail = 0.32 * spread_norm + 0.26 * price_norm + 0.24 * equity_norm + 0.18 * pd_norm
 
     sector_rows = []
     for i, sector in enumerate(sectors):
+        tail_intensity = params["tail_base"] + params["tail_scale"] * float(composite_tail[i])
+        epl_fraction = min(
+            params["epl_cap"],
+            params["epl_base"] + 0.010 * float(composite_tail[i]) + 0.10 * float(combined_pd_proxy[i]),
+        )
+        lgd_stress = min(
+            1.5,
+            0.15 + 0.40 * float(composite_tail[i]) + 2.0 * min(float(combined_pd_proxy[i]), 0.20),
+        )
         sector_rows.append(
             {
                 "scenario": scenario_label,
@@ -272,8 +434,11 @@ def prepare_climacred(path: Path, raw_scenario: str, scenario_label: str, region
                 "theta_1": -(float(raw_spread[i]) / 100.0),
                 "theta_2": float(raw_price[i]) / 100.0,
                 "theta_3": float(raw_equity[i]) / 100.0,
-                "ngfs_pd_proxy": max(0.0, float(raw_baseline_pd[i] + raw_pd_adjustment[i])) / 100.0,
-                "epl_fraction": 0.00001,
+                "ngfs_pd_proxy": float(combined_pd_proxy[i]),
+                "tail_intensity": round(float(tail_intensity), 6),
+                "epl_fraction": round(float(epl_fraction), 6),
+                "lgd_stress": round(float(lgd_stress), 6),
+                "theta_scale": round(float(1.0 + params["theta_boost"] * float(composite_tail[i])), 6),
                 "source_scope": "north_america" if regions else "global",
             }
         )
@@ -294,7 +459,15 @@ def build_sector_loadings(scenario_inputs: Dict[str, Dict[str, object]]) -> tupl
         for scenario_name in scenario_inputs:
             scenario_lookup = {r["sector"]: r for r in scenario_inputs[scenario_name]["sector_rows"]}
             row = scenario_lookup[sector]
-            row_features.extend([float(row["theta_1"]), float(row["theta_2"]), float(row["theta_3"])])
+            row_features.extend(
+                [
+                    float(row["theta_1"]),
+                    float(row["theta_2"]),
+                    float(row["theta_3"]),
+                    float(row.get("tail_intensity", 0.0)),
+                    float(row.get("epl_fraction", 0.0)),
+                ]
+            )
         feature_rows.append(row_features)
 
     feature_matrix = np.array(feature_rows, dtype=float)
@@ -383,10 +556,12 @@ def compute_obligor_metrics(
     quad: tuple[np.ndarray, np.ndarray],
 ) -> Dict[str, float]:
     sector_row = scenario_sector[obligor["sector"]]
+    scenario_params = SCENARIO_STRESS_PARAMS[str(sector_row["scenario"])]
     thetas = np.array([sector_row["theta_1"], sector_row["theta_2"], sector_row["theta_3"]], dtype=float)
+    theta_scale = float(sector_row.get("theta_scale", 1.0))
 
     denom = float(cfg["risk_free_rate"]) + obligor["b"] - np.array(cfg["alpha"], dtype=float)
-    gamma = thetas / (2.0 * np.array(cfg["beta"], dtype=float) * denom)
+    gamma = theta_scale * thetas / (2.0 * np.array(cfg["beta"], dtype=float) * denom)
 
     mu_base = obligor["a"] - obligor["b"] * obligor["p0"]
     mu_theta = mu_base + float(np.dot(np.array(cfg["climate_weights"], dtype=float), gamma))
@@ -405,6 +580,13 @@ def compute_obligor_metrics(
     ref_default_prob = 1.0 - math.exp(-float(cfg["reference_lambda"]) * float(cfg["maturity_years"]))
     x_threshold = mu_x_base + sigma_idio * NormalDist().inv_cdf(ref_default_prob)
     default_barrier = baseline_value_fn(x_threshold)
+    tail_intensity = float(sector_row.get("tail_intensity", 0.0))
+    pd_stress_multiplier = 1.0 + float(cfg["pd_tail_scale"]) * (max(tail_intensity, 0.0) ** float(cfg["regime_power"]))
+    systemic_tail_loading = (
+        scenario_params["jump_scale"]
+        * (0.25 + 0.75 * tail_intensity)
+        * (0.35 + 0.65 * 0.5 * (abs(obligor["u1"]) + abs(obligor["u2"])))
+    )
 
     return {
         "theta_1": float(sector_row["theta_1"]),
@@ -420,6 +602,11 @@ def compute_obligor_metrics(
         "default_barrier": default_barrier,
         "mu_x": mu_x,
         "sigma_idio": sigma_idio,
+        "tail_intensity": tail_intensity,
+        "lgd_stress": float(sector_row.get("lgd_stress", 0.0)),
+        "theta_scale": theta_scale,
+        "pd_stress_multiplier": pd_stress_multiplier,
+        "systemic_tail_loading": systemic_tail_loading,
         "source_scope": str(sector_row["source_scope"]),
     }
 
@@ -474,7 +661,12 @@ def estimate_pds_analytic(rows: List[Dict[str, float]], eigenvalues: np.ndarray)
         systemic_scale_2 = sqrt_lambda_2 * float(row["u2"])
         variance = a_state_scale ** 2 + systemic_scale_1 ** 2 + systemic_scale_2 ** 2
         denom = math.sqrt(max(variance, 1e-12))
-        row["pd"] = float(normal.cdf(-a_state_offset / denom))
+        base_pd = float(normal.cdf(-a_state_offset / denom))
+        base_pd = min(max(base_pd, 1e-8), 1.0 - 1e-8)
+        base_odds = base_pd / (1.0 - base_pd)
+        stressed_odds = base_odds * max(float(row.get("pd_stress_multiplier", 1.0)), 1.0)
+        row["pd_base"] = round(base_pd, 8)
+        row["pd"] = float(stressed_odds / (1.0 + stressed_odds))
         row.pop("mu_x", None)
         row.pop("sigma_idio", None)
 
@@ -558,6 +750,8 @@ def summarize_scenario(rows: List[Dict[str, float]], scenario_name: str) -> Dict
         "obligors": len(rows),
         "mean_mu_theta": round(float(np.mean([row["mu_theta"] for row in rows])), 6),
         "mean_pd": round(float(np.mean(pds)), 6),
+        "mean_tail_intensity": round(float(np.mean([float(row.get("tail_intensity", 0.0)) for row in rows])), 6),
+        "mean_epl": round(float(np.mean([float(row.get("epl", 0.0)) for row in rows])), 6),
         "allocated_obligors": int(np.count_nonzero(positive_allocations)),
         "capital_weighted_pd": round(float(np.dot(weights, pds)), 6),
         "capital_weighted_eta": round(float(np.dot(weights, etas)), 6),
@@ -671,6 +865,9 @@ def simulate_loss_distribution(
     chunk_size = int(cfg["loss_distribution_chunk_size"])
     budget = float(cfg["capital_budget"])
     lgd = float(cfg.get("loss_given_default", 1.0))
+    scenario_params = SCENARIO_STRESS_PARAMS[scenario_name]
+    regime_power = float(cfg["regime_power"])
+    loss_factor_df = 7.0
 
     mu_x = np.array(
         [
@@ -685,6 +882,10 @@ def simulate_loss_distribution(
     u1 = np.array([float(row["u1"]) for row in rows], dtype=np.float64)
     u2 = np.array([float(row["u2"]) for row in rows], dtype=np.float64)
     exposures = lgd * np.array([float(row["capital_allocation"]) for row in rows], dtype=np.float64)
+    tail_intensity = np.array([float(row.get("tail_intensity", 0.0)) for row in rows], dtype=np.float64)
+    lgd_stress = np.array([float(row.get("lgd_stress", 0.0)) for row in rows], dtype=np.float64)
+    systemic_tail_loading = np.array([float(row.get("systemic_tail_loading", 0.0)) for row in rows], dtype=np.float64)
+    exposures = exposures * (1.0 + 0.08 * lgd_stress)
 
     a_state_offset = ((mu_x - x_threshold) / sigma)[:, None]
     a_state_scale = (sigma_idio / sigma)[:, None]
@@ -694,13 +895,32 @@ def simulate_loss_distribution(
     losses: List[np.ndarray] = []
     for start in range(0, draws, chunk_size):
         size = min(chunk_size, draws - start)
-        g1 = rng.standard_normal(size)
-        g2 = rng.standard_normal(size)
+        scale_mix = np.sqrt(loss_factor_df / np.maximum(rng.chisquare(loss_factor_df, size=size), 1e-8))
+        g1 = rng.standard_normal(size) * scale_mix
+        g2 = rng.standard_normal(size) * scale_mix
         z = rng.standard_normal((len(rows), size))
+        regime_radius = np.sqrt(np.square(g1) + np.square(g2))
+        regime_excess = np.maximum(regime_radius - float(scenario_params["regime_threshold"]), 0.0)
+        regime_jump = np.power(regime_excess, regime_power)
         a_state = a_state_offset + a_state_scale * z
-        x_state = systemic_scale_1 * g1[None, :] + systemic_scale_2 * g2[None, :]
+        x_state = (
+            systemic_scale_1 * g1[None, :]
+            + systemic_scale_2 * g2[None, :]
+            + systemic_tail_loading[:, None] * regime_jump[None, :]
+        )
         defaults = a_state <= x_state
-        losses.append(exposures @ defaults.astype(np.float64))
+        cascade_trigger = np.maximum(defaults.mean(axis=0) - 0.28, 0.0)
+        if np.any(cascade_trigger > 0.0):
+            margin = a_state - x_state
+            cascade_penalty = (
+                0.55
+                * scenario_params["jump_scale"]
+                * (0.15 + tail_intensity)[:, None]
+                * cascade_trigger[None, :]
+            )
+            defaults = defaults | (margin <= cascade_penalty)
+        loss_multiplier = 1.0 + scenario_params["lgd_jump_scale"] * lgd_stress[:, None] * regime_jump[None, :]
+        losses.append(np.sum(exposures[:, None] * loss_multiplier * defaults.astype(np.float64), axis=0))
 
     loss_values = np.concatenate(losses)
     loss_pct = 100.0 * loss_values / max(budget, 1e-12)
@@ -748,17 +968,21 @@ def run_analysis(project_root: Path | str, config: Dict[str, object] | None = No
     scenario_inputs = {
         "DAPS": prepare_direct_impacts(
             data_dir / "direct_impacts_daps_IIASA_2025_07_02.xlsx",
-            raw_scenario="DAPS_NAM",
+            raw_scenarios=("DAPS_AFR_R", "DAPS_ASIA", "DAPS_EUR", "DAPS_NAM", "DAPS_OCE", "DAPS_SAM")
+            if not selected_regions
+            else "DAPS_NAM",
             scenario_label="DAPS",
             regions=selected_regions,
             year_col=str(cfg["analysis_year"]),
+            cfg=cfg,
         ),
         "DiRe": prepare_direct_impacts(
             data_dir / "direct_impacts_dire_IIASA_2025_07_02.xlsx",
-            raw_scenario="DiRe",
+            raw_scenarios="DiRe",
             scenario_label="DiRe",
             regions=selected_regions,
             year_col=str(cfg["analysis_year"]),
+            cfg=cfg,
         ),
         "HWTP": prepare_climacred(
             data_dir / "CLIMACRED_IIASA_2025_07_02.xlsx",
@@ -766,6 +990,7 @@ def run_analysis(project_root: Path | str, config: Dict[str, object] | None = No
             scenario_label="HWTP",
             regions=selected_regions,
             year_col=str(cfg["analysis_year"]),
+            cfg=cfg,
         ),
         "SWUC": prepare_climacred(
             data_dir / "CLIMACRED_IIASA_2025_07_02.xlsx",
@@ -773,6 +998,7 @@ def run_analysis(project_root: Path | str, config: Dict[str, object] | None = No
             scenario_label="SWUC",
             regions=selected_regions,
             year_col=str(cfg["analysis_year"]),
+            cfg=cfg,
         ),
     }
 
@@ -929,6 +1155,8 @@ def write_outputs(results: Dict[str, object], output_dir: Path | str) -> None:
         "n_obligors": int(results["config"]["n_obligors"]),
         "loss_distribution_draws": int(results["config"]["loss_distribution_draws"]),
         "loss_given_default": float(results["config"]["loss_given_default"]),
+        "loss_engine": "t-factor loss simulation with scenario-specific regime jumps, LGD stress, and cascade amplification",
+        "scenario_stress_design": "tail-aware sector aggregation, nonzero physical EPL, nonlinear PD stress multiplier",
     }
     if "r_sensitivity_rows" in results:
         notes["sensitivity_rate_grid"] = [float(row["risk_free_rate"]) for row in results["r_sensitivity_rows"][::len(SCENARIO_ORDER)]]

@@ -1,119 +1,119 @@
 # Allocation Results
 
-Current scope: global NGFS aggregation, 2027 snapshot, rescaled firm-level eta, 5,000-firm portfolio.
+Current scope: global NGFS aggregation, 2027 snapshot, rescaled firm-level eta, 5,000-firm portfolio, and a nonlinear loss engine with regime-switch amplification.
 
 ## Scenario summary
 
 | Scenario | Mean PD | Capital-weighted PD | Effective obligors | Top 20 capital share | Top allocated sector |
 |---|---:|---:|---:|---:|---|
-| DAPS | 0.276879 | 0.268718 | 1097.8 | 4.0% | CCS coal |
-| DiRe | 0.276317 | 0.267986 | 1097.4 | 4.0% | CCS coal |
-| HWTP | 0.264679 | 0.211044 | 590.1 | 12.2% | PV |
-| SWUC | 0.285887 | 0.275581 | 1062.1 | 4.4% | CCS coal |
+| DAPS | 0.325997 | 0.300300 | 988.2 | 4.8% | CCS coal |
+| DiRe | 0.321378 | 0.301491 | 1011.1 | 4.7% | CCS coal |
+| HWTP | 0.281124 | 0.211918 | 518.9 | 13.5% | PV |
+| SWUC | 0.347978 | 0.312252 | 1019.7 | 4.7% | Construction |
 
 ## Allocation sanity
 
 | Scenario | Budget OK | Cap OK | Score/allocation corr | PD/allocation corr |
 |---|---|---|---:|---:|
-| DAPS | True | True | 0.814 | -0.115 |
-| DiRe | True | True | 0.814 | -0.118 |
-| HWTP | True | True | 0.666 | -0.323 |
-| SWUC | True | True | 0.804 | -0.118 |
+| DAPS | True | True | 0.790 | -0.159 |
+| DiRe | True | True | 0.800 | -0.150 |
+| HWTP | True | True | 0.647 | -0.293 |
+| SWUC | True | True | 0.792 | -0.174 |
 
 ## Loss Distribution
 
 | Scenario | Mean loss | VaR 95% | VaR 99% | ES 95% | ES 99% |
 |---|---:|---:|---:|---:|---:|
-| DAPS | 26.95% | 49.76% | 55.94% | 53.53% | 57.47% |
-| DiRe | 26.81% | 49.71% | 55.82% | 53.42% | 57.37% |
-| HWTP | 21.22% | 47.86% | 60.37% | 55.32% | 63.62% |
-| SWUC | 27.50% | 53.03% | 59.51% | 56.98% | 61.13% |
+| DAPS | 14.28% | 34.13% | 43.47% | 39.93% | 48.93% |
+| DiRe | 14.31% | 34.38% | 42.62% | 39.78% | 48.18% |
+| HWTP | 10.26% | 27.94% | 37.02% | 33.51% | 40.34% |
+| SWUC | 17.38% | 46.21% | 63.53% | 57.74% | 79.60% |
 
 ## Sensitivity To r
 
 | r | Scenario | Capital-weighted PD | Mean loss | Effective obligors | Top 20 share | Top sector |
 |---:|---|---:|---:|---:|---:|---|
-| 0.0% | DAPS | 0.271248 | 27.17% | 1121.0 | 3.75% | Construction |
-| 0.0% | DiRe | 0.270483 | 27.13% | 1120.5 | 3.76% | Construction |
-| 0.0% | HWTP | 0.226338 | 22.80% | 805.3 | 8.78% | PV |
-| 0.0% | SWUC | 0.279411 | 27.95% | 1096.3 | 4.00% | Construction |
-| 1.0% | DAPS | 0.269931 | 27.04% | 1108.6 | 3.90% | CCS coal |
-| 1.0% | DiRe | 0.269183 | 27.00% | 1108.1 | 3.91% | CCS coal |
-| 1.0% | HWTP | 0.218604 | 22.04% | 693.6 | 10.44% | PV |
-| 1.0% | SWUC | 0.277393 | 27.75% | 1077.6 | 4.19% | CCS coal |
-| 2.0% | DAPS | 0.268718 | 26.91% | 1097.8 | 4.04% | CCS coal |
-| 2.0% | DiRe | 0.267986 | 26.88% | 1097.4 | 4.05% | CCS coal |
-| 2.0% | HWTP | 0.211044 | 21.29% | 590.1 | 12.23% | PV |
-| 2.0% | SWUC | 0.275581 | 27.57% | 1062.1 | 4.37% | CCS coal |
-| 3.0% | DAPS | 0.267602 | 26.80% | 1089.0 | 4.18% | CCS coal |
-| 3.0% | DiRe | 0.266884 | 26.77% | 1088.6 | 4.18% | CCS coal |
-| 3.0% | HWTP | 0.203768 | 20.57% | 500.0 | 14.09% | PV |
-| 3.0% | SWUC | 0.273957 | 27.41% | 1050.1 | 4.53% | CCS coal |
-| 4.0% | DAPS | 0.266578 | 26.70% | 1082.3 | 4.30% | CCS coal |
-| 4.0% | DiRe | 0.265874 | 26.66% | 1081.9 | 4.30% | CCS coal |
-| 4.0% | HWTP | 0.196878 | 19.89% | 425.0 | 15.97% | PV |
-| 4.0% | SWUC | 0.272502 | 27.27% | 1041.7 | 4.67% | CCS coal |
-| 5.0% | DAPS | 0.265641 | 26.61% | 1078.0 | 4.40% | CCS coal |
-| 5.0% | DiRe | 0.264949 | 26.57% | 1077.4 | 4.41% | CCS coal |
-| 5.0% | HWTP | 0.190456 | 19.25% | 364.3 | 17.82% | PV |
-| 5.0% | SWUC | 0.271199 | 27.14% | 1037.2 | 4.79% | CCS coal |
+| 0.0% | DAPS | 0.306301 | 14.60% | 999.7 | 4.49% | Transport equipment (excluding EV) |
+| 0.0% | DiRe | 0.306341 | 14.52% | 1029.0 | 4.31% | Transport equipment (excluding EV) |
+| 0.0% | HWTP | 0.229817 | 11.08% | 716.5 | 9.81% | PV |
+| 0.0% | SWUC | 0.318310 | 17.84% | 979.5 | 4.52% | Construction |
+| 1.0% | DAPS | 0.302940 | 14.46% | 987.4 | 4.68% | CCS coal |
+| 1.0% | DiRe | 0.303660 | 14.40% | 1015.5 | 4.51% | CCS coal |
+| 1.0% | HWTP | 0.220475 | 10.66% | 609.8 | 11.64% | PV |
+| 1.0% | SWUC | 0.314770 | 17.64% | 988.9 | 4.63% | Construction |
+| 2.0% | DAPS | 0.300300 | 14.35% | 988.2 | 4.81% | CCS coal |
+| 2.0% | DiRe | 0.301491 | 14.30% | 1011.1 | 4.66% | CCS coal |
+| 2.0% | HWTP | 0.211918 | 10.28% | 518.9 | 13.49% | PV |
+| 2.0% | SWUC | 0.312252 | 17.50% | 1019.7 | 4.65% | Construction |
+| 3.0% | DAPS | 0.298195 | 14.26% | 1001.0 | 4.88% | CCS coal |
+| 3.0% | DiRe | 0.299708 | 14.23% | 1015.2 | 4.77% | CCS coal |
+| 3.0% | HWTP | 0.204224 | 9.94% | 445.6 | 15.28% | PV |
+| 3.0% | SWUC | 0.310406 | 17.41% | 1069.4 | 4.59% | Construction |
+| 4.0% | DAPS | 0.296499 | 14.18% | 1024.7 | 4.90% | CCS coal |
+| 4.0% | DiRe | 0.298227 | 14.16% | 1027.3 | 4.84% | CCS coal |
+| 4.0% | HWTP | 0.197441 | 9.64% | 388.4 | 16.93% | PV |
+| 4.0% | SWUC | 0.309017 | 17.34% | 1135.6 | 4.48% | Construction |
+| 5.0% | DAPS | 0.295119 | 14.13% | 1058.3 | 4.86% | CCS coal |
+| 5.0% | DiRe | 0.296986 | 14.11% | 1046.6 | 4.88% | CCS coal |
+| 5.0% | HWTP | 0.191575 | 9.38% | 344.8 | 18.39% | PV |
+| 5.0% | SWUC | 0.307948 | 17.28% | 1215.9 | 4.32% | Construction |
 
 ## Top sectors: DAPS
 
 | Sector | Total capital | Avg PD | Avg score |
 |---|---:|---:|---:|
-| CCS coal | 2.666 | 0.259096 | 0.028112 |
-| Construction | 2.581 | 0.271852 | 0.029145 |
-| Paper products, publishing | 2.535 | 0.269571 | 0.027320 |
-| Fabricated Metal products | 2.498 | 0.262386 | 0.029418 |
-| CO2 Capture | 2.485 | 0.282744 | 0.027721 |
-| Computer, electronic and optical products | 2.479 | 0.282773 | 0.029086 |
-| Clean Gas | 2.477 | 0.267905 | 0.027720 |
-| Biomass | 2.436 | 0.275606 | 0.027906 |
-| CSS Gas | 2.424 | 0.259256 | 0.028683 |
-| PV | 2.417 | 0.282615 | 0.028710 |
+| CCS coal | 3.051 | 0.283482 | 0.027185 |
+| Transport equipment (excluding EV) | 2.973 | 0.297295 | 0.027684 |
+| Paper products, publishing | 2.950 | 0.291063 | 0.026506 |
+| CO2 Capture | 2.934 | 0.303845 | 0.026908 |
+| Fabricated Metal products | 2.846 | 0.286701 | 0.028439 |
+| R&D | 2.807 | 0.309359 | 0.028132 |
+| Clean Gas | 2.800 | 0.292754 | 0.026773 |
+| Biomass | 2.773 | 0.300594 | 0.026945 |
+| CSS Gas | 2.761 | 0.283734 | 0.027730 |
+| PV | 2.737 | 0.307433 | 0.027707 |
 
 ## Top sectors: DiRe
 
 | Sector | Total capital | Avg PD | Avg score |
 |---|---:|---:|---:|
-| CCS coal | 2.662 | 0.258637 | 0.028131 |
-| Construction | 2.583 | 0.271163 | 0.029174 |
-| Paper products, publishing | 2.531 | 0.269147 | 0.027337 |
-| Fabricated Metal products | 2.498 | 0.261929 | 0.029439 |
-| Computer, electronic and optical products | 2.486 | 0.282089 | 0.029117 |
-| CO2 Capture | 2.478 | 0.282364 | 0.027736 |
-| Clean Gas | 2.476 | 0.267395 | 0.027741 |
-| Biomass | 2.431 | 0.275161 | 0.027924 |
-| CSS Gas | 2.422 | 0.258754 | 0.028704 |
-| PV | 2.414 | 0.282159 | 0.028730 |
+| CCS coal | 2.929 | 0.288313 | 0.027009 |
+| Paper products, publishing | 2.824 | 0.296122 | 0.026323 |
+| Transport equipment (excluding EV) | 2.817 | 0.302876 | 0.027466 |
+| CO2 Capture | 2.792 | 0.309268 | 0.026706 |
+| Fabricated Metal products | 2.745 | 0.291576 | 0.028256 |
+| Clean Gas | 2.693 | 0.297480 | 0.026600 |
+| CSS Gas | 2.655 | 0.288369 | 0.027556 |
+| Biomass | 2.649 | 0.305720 | 0.026749 |
+| PV | 2.621 | 0.312587 | 0.027510 |
+| R&D | 2.620 | 0.316572 | 0.027838 |
 
 ## Top sectors: HWTP
 
 | Sector | Total capital | Avg PD | Avg score |
 |---|---:|---:|---:|
-| PV | 6.227 | 0.178873 | 0.033222 |
-| Biofuels | 4.621 | 0.167205 | 0.032630 |
-| Equipment for wind power technology | 4.501 | 0.181806 | 0.030295 |
-| Equipment for PV panels | 4.374 | 0.185306 | 0.031873 |
-| Biomass | 4.112 | 0.193744 | 0.031086 |
-| EV Transport Equipment | 3.772 | 0.211264 | 0.029865 |
-| Wind | 3.543 | 0.179922 | 0.030469 |
-| Hydrogen | 3.399 | 0.195150 | 0.030647 |
-| R&D | 2.939 | 0.243440 | 0.030971 |
-| Geothermal | 2.896 | 0.226075 | 0.030006 |
+| PV | 6.273 | 0.188603 | 0.032840 |
+| Biofuels | 5.561 | 0.152277 | 0.033221 |
+| Equipment for wind power technology | 5.216 | 0.175772 | 0.030532 |
+| Equipment for PV panels | 5.024 | 0.180325 | 0.032100 |
+| Biomass | 4.094 | 0.204195 | 0.030686 |
+| EV Transport Equipment | 3.986 | 0.215254 | 0.029723 |
+| Wind | 3.625 | 0.188290 | 0.030171 |
+| Hydrogen | 3.403 | 0.205728 | 0.030254 |
+| R&D | 3.038 | 0.247979 | 0.030790 |
+| Geothermal | 2.846 | 0.236880 | 0.029590 |
 
 ## Top sectors: SWUC
 
 | Sector | Total capital | Avg PD | Avg score |
 |---|---:|---:|---:|
-| CCS coal | 2.897 | 0.258637 | 0.028131 |
-| Construction | 2.819 | 0.270721 | 0.029194 |
-| CO2 Capture | 2.696 | 0.282364 | 0.027736 |
-| Clean Gas | 2.691 | 0.267395 | 0.027741 |
-| Biomass | 2.643 | 0.275161 | 0.027924 |
-| CSS Gas | 2.630 | 0.258754 | 0.028704 |
-| PV | 2.625 | 0.282159 | 0.028730 |
-| Fabricated Metal products | 2.572 | 0.265840 | 0.029262 |
-| Paper products, publishing | 2.565 | 0.275045 | 0.027094 |
-| Computer, electronic and optical products | 2.476 | 0.288188 | 0.028842 |
+| Construction | 3.176 | 0.299885 | 0.028021 |
+| CCS coal | 3.078 | 0.295566 | 0.026735 |
+| CO2 Capture | 2.928 | 0.316772 | 0.026418 |
+| Clean Gas | 2.831 | 0.304843 | 0.026321 |
+| CSS Gas | 2.800 | 0.295614 | 0.027275 |
+| Biomass | 2.783 | 0.313196 | 0.026462 |
+| PV | 2.747 | 0.320135 | 0.027207 |
+| Paper products, publishing | 2.723 | 0.311216 | 0.025732 |
+| Fabricated Metal products | 2.700 | 0.303620 | 0.027752 |
+| Advanced Electric Appliances | 2.681 | 0.305942 | 0.027853 |

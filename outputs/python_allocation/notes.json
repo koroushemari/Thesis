@@ -6,8 +6,8 @@
     "SWUC: global"
   ],
   "eigenvalues": [
-    1.7686342340931263,
-    1.2313657659068733
+    1.7627344063042993,
+    1.2372655936957007
   ],
   "eta_formula": "eta = r + eta_spread * minmax(winsorized(a / b))",
   "pd_method": "analytic_gaussian",
@@ -15,7 +15,9 @@
   "allocation_method": "capped_softmax",
   "n_obligors": 5000,
   "loss_distribution_draws": 25000,
-  "loss_given_default": 1.0,
+  "loss_given_default": 0.45,
+  "loss_engine": "t-factor loss simulation with scenario-specific regime jumps, LGD stress, and cascade amplification",
+  "scenario_stress_design": "tail-aware sector aggregation, nonzero physical EPL, nonlinear PD stress multiplier",
   "sensitivity_rate_grid": [
     0.0,
     0.01,

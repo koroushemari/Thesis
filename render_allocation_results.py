@@ -329,7 +329,10 @@ def write_markdown_report():
     lines = []
     lines.append("# Allocation Results")
     lines.append("")
-    lines.append("Current scope: global NGFS aggregation, 2027 snapshot, rescaled firm-level eta, 5,000-firm portfolio.")
+    lines.append(
+        "Current scope: global NGFS aggregation, 2027 snapshot, rescaled firm-level eta, 5,000-firm portfolio, "
+        "and a nonlinear loss engine with regime-switch amplification."
+    )
     lines.append("")
     lines.append("## Scenario summary")
     lines.append("")
