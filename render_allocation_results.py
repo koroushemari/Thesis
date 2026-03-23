@@ -22,6 +22,8 @@ COLORS = {
 
 
 def read_csv(path: Path):
+    if not path.exists():
+        return []
     with path.open(newline="", encoding="utf-8") as handle:
         return list(csv.DictReader(handle))
 
@@ -32,6 +34,7 @@ loss_summary = read_csv(OUTPUT_DIR / "loss_summary.csv")
 loss_samples = read_csv(OUTPUT_DIR / "loss_distribution_samples.csv")
 sensitivity_rows = read_csv(OUTPUT_DIR / "r_sensitivity_summary.csv")
 sector_rows = read_csv(OUTPUT_DIR / "top_sector_allocations.csv")
+region_rows = read_csv(OUTPUT_DIR / "top_region_allocations.csv")
 
 scenario_summary.sort(key=lambda row: SCENARIO_ORDER.index(row["scenario"]))
 sanity_summary.sort(key=lambda row: SCENARIO_ORDER.index(row["scenario"]))
@@ -231,6 +234,32 @@ def save_top_allocations_chart():
     plt.close(fig)
 
 
+def save_top_regions_chart():
+    if not region_rows:
+        return
+
+    fig, axes = plt.subplots(2, 2, figsize=(14, 10), dpi=180)
+    axes = axes.flatten()
+
+    for idx, scenario in enumerate(SCENARIO_ORDER):
+        ax = axes[idx]
+        rows = [row for row in region_rows if row["scenario"] == scenario][:8]
+        regions = [row["region"] for row in rows][::-1]
+        capital = [float(row["total_capital"]) for row in rows][::-1]
+        ax.barh(regions, capital, color=COLORS[scenario])
+        ax.set_title(scenario)
+        ax.set_xlabel("Allocated capital")
+        ax.grid(axis="x", alpha=0.2)
+        ax.set_xlim(0, max(capital) + 1.0)
+        for y, value in enumerate(capital):
+            ax.text(value + 0.05, y, f"{value:.1f}", va="center", fontsize=9)
+
+    fig.suptitle("Top allocated regions by scenario", fontsize=15)
+    fig.tight_layout(rect=[0.12, 0, 1, 0.97])
+    fig.savefig(CHART_DIR / "top_region_allocations.png", bbox_inches="tight")
+    plt.close(fig)
+
+
 def save_budget_share_chart():
     fig, axes = plt.subplots(2, 2, figsize=(14, 10), dpi=180)
     axes = axes.flatten()
@@ -336,12 +365,13 @@ def write_markdown_report():
     lines.append("")
     lines.append("## Scenario summary")
     lines.append("")
-    lines.append("| Scenario | Mean PD | Capital-weighted PD | Effective obligors | Top 20 capital share | Top allocated sector |")
-    lines.append("|---|---:|---:|---:|---:|---|")
+    lines.append("| Scenario | Mean PD | Capital-weighted PD | Effective obligors | Top 20 capital share | Top allocated sector | Top allocated region |")
+    lines.append("|---|---:|---:|---:|---:|---|---|")
     for row in scenario_summary:
         lines.append(
             f"| {row['scenario']} | {float(row['mean_pd']):.6f} | {float(row['capital_weighted_pd']):.6f} | "
-            f"{float(row['effective_obligors']):.1f} | {100.0 * float(row['top_20_capital_share']):.1f}% | {row['top_allocated_sector']} |"
+            f"{float(row['effective_obligors']):.1f} | {100.0 * float(row['top_20_capital_share']):.1f}% | "
+            f"{row['top_allocated_sector']} | {row.get('top_allocated_region', '')} |"
         )
 
     lines.append("")
@@ -390,6 +420,18 @@ def write_markdown_report():
                 f"| {row['sector']} | {float(row['total_capital']):.3f} | {float(row['avg_pd']):.6f} | {float(row['avg_score']):.6f} |"
             )
 
+    if region_rows:
+        for scenario in SCENARIO_ORDER:
+            lines.append("")
+            lines.append(f"## Top regions: {scenario}")
+            lines.append("")
+            lines.append("| Region | Total capital | Avg PD | Avg score |")
+            lines.append("|---|---:|---:|---:|")
+            for row in [row for row in region_rows if row["scenario"] == scenario][:10]:
+                lines.append(
+                    f"| {row['region']} | {float(row['total_capital']):.3f} | {float(row['avg_pd']):.6f} | {float(row['avg_score']):.6f} |"
+                )
+
     (OUTPUT_DIR / "results_overview.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
 
 
@@ -400,6 +442,7 @@ save_loss_tail_chart()
 save_r_sensitivity_chart()
 save_concentration_chart()
 save_top_allocations_chart()
+save_top_regions_chart()
 save_budget_share_chart()
 save_allocation_heatmap()
 save_allocation_delta_heatmap()

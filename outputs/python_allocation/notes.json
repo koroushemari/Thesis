@@ -6,8 +6,8 @@
     "SWUC: global"
   ],
   "eigenvalues": [
-    1.7627344063042993,
-    1.2372655936957007
+    1.9328154421348933,
+    1.0671845578651065
   ],
   "eta_formula": "eta = r + eta_spread * minmax(winsorized(a / b))",
   "pd_method": "analytic_gaussian",
@@ -18,6 +18,7 @@
   "loss_given_default": 0.45,
   "loss_engine": "t-factor loss simulation with scenario-specific regime jumps, LGD stress, and cascade amplification",
   "scenario_stress_design": "tail-aware sector aggregation, nonzero physical EPL, nonlinear PD stress multiplier",
+  "portfolio_design": "synthetic 5,000-firm sector-region portfolio built on shared region-sector entities across scenarios",
   "sensitivity_rate_grid": [
     0.0,
     0.01,

@@ -284,37 +284,40 @@ def prepare_direct_impacts(
         if record["shock"] == "labour_productivity_loss":
             record["shock"] = "productivity_loss"
 
-    grouped: Dict[tuple[str, str, str], List[float]] = {}
+    grouped: Dict[tuple[str, str, str, str], List[float]] = {}
     for record in regional:
-        key = (str(record["sector"]), str(record["shock"]), str(record["hazard"]))
+        key = (str(record["region"]), str(record["sector"]), str(record["shock"]), str(record["hazard"]))
         grouped.setdefault(key, []).append(float(record["value"]))
 
-    hazard_aggregates: Dict[tuple[str, str], List[float]] = {}
-    for (sector, shock, _hazard), values in grouped.items():
+    hazard_aggregates: Dict[tuple[str, str, str], List[float]] = {}
+    for (region, sector, shock, _hazard), values in grouped.items():
         hazard_value = tail_blend(values, quantile=tail_quantile, blend=region_tail_blend)
-        hazard_aggregates.setdefault((sector, shock), []).append(hazard_value)
+        hazard_aggregates.setdefault((region, sector, shock), []).append(hazard_value)
 
-    lookup: Dict[tuple[str, str], float] = {}
-    sector_tail_sources: Dict[str, List[float]] = {}
-    for (sector, shock), values in hazard_aggregates.items():
+    lookup: Dict[tuple[str, str, str], float] = {}
+    entity_tail_sources: Dict[tuple[str, str], List[float]] = {}
+    for (region, sector, shock), values in hazard_aggregates.items():
         aggregated_value = tail_blend(values, quantile=tail_quantile, blend=hazard_tail_blend)
-        lookup[(sector, shock)] = aggregated_value
-        sector_tail_sources.setdefault(sector, []).extend(values)
+        lookup[(region, sector, shock)] = aggregated_value
+        entity_tail_sources.setdefault((region, sector), []).extend(values)
 
-    sectors = sorted({sector for sector, _shock in lookup})
+    entities = sorted({(region, sector) for region, sector, _shock in lookup})
 
     sector_rows = []
     severity_scores: List[float] = []
     hazard_scores: List[float] = []
-    for sector in sectors:
-        theta_1_raw = float(lookup.get((sector, "productivity_loss"), 0.0))
-        theta_2_raw = float(lookup.get((sector, "production_lost"), 0.0))
-        theta_3_raw = float(lookup.get((sector, "capital_destruction"), 0.0))
+    for region, sector in entities:
+        theta_1_raw = float(lookup.get((region, sector, "productivity_loss"), 0.0))
+        theta_2_raw = float(lookup.get((region, sector, "production_lost"), 0.0))
+        theta_3_raw = float(lookup.get((region, sector, "capital_destruction"), 0.0))
         severity_scores.append(0.30 * theta_1_raw + 0.35 * theta_2_raw + 0.35 * theta_3_raw)
-        hazard_scores.append(tail_blend(sector_tail_sources.get(sector, []), quantile=tail_quantile, blend=hazard_tail_blend))
+        hazard_scores.append(
+            tail_blend(entity_tail_sources.get((region, sector), []), quantile=tail_quantile, blend=hazard_tail_blend)
+        )
         sector_rows.append(
             {
                 "scenario": scenario_label,
+                "region": region,
                 "sector": sector,
                 "theta_1_raw": theta_1_raw,
                 "theta_2_raw": theta_2_raw,
@@ -387,15 +390,15 @@ def prepare_climacred(
             }
         )
 
-    sector_shock = aggregate_mean(parsed, ("sector", "shock"), "value")
-    lookup = {(row["sector"], row["shock"]): row["value"] for row in sector_shock}
-    sectors = sorted({row["sector"] for row in sector_shock})
+    sector_shock = aggregate_mean(parsed, ("region", "sector", "shock"), "value")
+    lookup = {(row["region"], row["sector"], row["shock"]): row["value"] for row in sector_shock}
+    entities = sorted({(str(row["region"]), str(row["sector"])) for row in sector_shock})
 
-    raw_spread = np.array([float(lookup.get((sector, "corporate_bond_spread_adjustment"), 0.0)) for sector in sectors])
-    raw_price = np.array([float(lookup.get((sector, "corporate_bond_price_rel_adjustment"), 0.0)) for sector in sectors])
-    raw_equity = np.array([float(lookup.get((sector, "equity_relative_adjustment"), 0.0)) for sector in sectors])
-    raw_baseline_pd = np.array([float(lookup.get((sector, "baseline_pd"), 0.0)) for sector in sectors])
-    raw_pd_adjustment = np.array([float(lookup.get((sector, "pd_adjustment"), 0.0)) for sector in sectors])
+    raw_spread = np.array([float(lookup.get((region, sector, "corporate_bond_spread_adjustment"), 0.0)) for region, sector in entities])
+    raw_price = np.array([float(lookup.get((region, sector, "corporate_bond_price_rel_adjustment"), 0.0)) for region, sector in entities])
+    raw_equity = np.array([float(lookup.get((region, sector, "equity_relative_adjustment"), 0.0)) for region, sector in entities])
+    raw_baseline_pd = np.array([float(lookup.get((region, sector, "baseline_pd"), 0.0)) for region, sector in entities])
+    raw_pd_adjustment = np.array([float(lookup.get((region, sector, "pd_adjustment"), 0.0)) for region, sector in entities])
 
     raw_spread = winsorize(raw_spread, lower=0.02, upper=0.98)
     raw_price = winsorize(raw_price, lower=0.02, upper=0.98)
@@ -414,7 +417,7 @@ def prepare_climacred(
     composite_tail = 0.32 * spread_norm + 0.26 * price_norm + 0.24 * equity_norm + 0.18 * pd_norm
 
     sector_rows = []
-    for i, sector in enumerate(sectors):
+    for i, (region, sector) in enumerate(entities):
         tail_intensity = params["tail_base"] + params["tail_scale"] * float(composite_tail[i])
         epl_fraction = min(
             params["epl_cap"],
@@ -427,6 +430,7 @@ def prepare_climacred(
         sector_rows.append(
             {
                 "scenario": scenario_label,
+                "region": region,
                 "sector": sector,
                 "theta_1_raw": float(raw_spread[i]),
                 "theta_2_raw": float(raw_price[i]),
@@ -446,19 +450,23 @@ def prepare_climacred(
     return {"scenario": scenario_label, "source_scope": "north_america" if regions else "global", "sector_rows": sector_rows}
 
 
-def build_sector_loadings(scenario_inputs: Dict[str, Dict[str, object]]) -> tuple[Dict[str, np.ndarray], np.ndarray, List[str]]:
-    common_sectors = None
+def build_sector_loadings(
+    scenario_inputs: Dict[str, Dict[str, object]]
+) -> tuple[Dict[tuple[str, str], np.ndarray], np.ndarray, List[tuple[str, str]]]:
+    common_entities = None
     for payload in scenario_inputs.values():
-        sectors = {row["sector"] for row in payload["sector_rows"]}
-        common_sectors = sectors if common_sectors is None else common_sectors.intersection(sectors)
-    sector_list = sorted(common_sectors or set())
+        entities = {(str(row["region"]), str(row["sector"])) for row in payload["sector_rows"]}
+        common_entities = entities if common_entities is None else common_entities.intersection(entities)
+    sector_list = sorted(common_entities or set())
 
     feature_rows = []
-    for sector in sector_list:
+    for entity in sector_list:
         row_features: List[float] = []
         for scenario_name in scenario_inputs:
-            scenario_lookup = {r["sector"]: r for r in scenario_inputs[scenario_name]["sector_rows"]}
-            row = scenario_lookup[sector]
+            scenario_lookup = {
+                (str(r["region"]), str(r["sector"])): r for r in scenario_inputs[scenario_name]["sector_rows"]
+            }
+            row = scenario_lookup[entity]
             row_features.extend(
                 [
                     float(row["theta_1"]),
@@ -489,9 +497,11 @@ def build_sector_loadings(scenario_inputs: Dict[str, Dict[str, object]]) -> tupl
     return loading_map, eigenvalues, sector_list
 
 
-def build_portfolio(sectors: Sequence[str], loading_map: Dict[str, np.ndarray], cfg: Dict[str, object]) -> List[Dict[str, float]]:
+def build_portfolio(
+    sectors: Sequence[tuple[str, str]], loading_map: Dict[tuple[str, str], np.ndarray], cfg: Dict[str, object]
+) -> List[Dict[str, float]]:
     rng = np.random.default_rng(int(cfg["seed"]))
-    chosen_sectors = rng.choice(np.array(sectors, dtype=object), size=int(cfg["n_obligors"]), replace=True)
+    chosen_indices = rng.integers(0, len(sectors), size=int(cfg["n_obligors"]))
     a_values = rng.uniform(0.0, 0.5, size=int(cfg["n_obligors"]))
     b_values = rng.uniform(1.0, 4.0, size=int(cfg["n_obligors"]))
     sigma_values = rng.uniform(0.1, 0.5, size=int(cfg["n_obligors"]))
@@ -504,15 +514,17 @@ def build_portfolio(sectors: Sequence[str], loading_map: Dict[str, np.ndarray], 
         quantiles=cfg["eta_quantiles"],
     )
     portfolio: List[Dict[str, float]] = []
-    for obligor_id, sector in enumerate(chosen_sectors, start=1):
+    for obligor_id, entity_index in enumerate(chosen_indices, start=1):
+        region, sector = sectors[int(entity_index)]
         a = float(a_values[obligor_id - 1])
         b = float(b_values[obligor_id - 1])
         sigma = float(sigma_values[obligor_id - 1])
         rho = float(rho_values[obligor_id - 1])
-        u1, u2 = loading_map[str(sector)]
+        u1, u2 = loading_map[(str(region), str(sector))]
         portfolio.append(
             {
                 "obligor_id": float(obligor_id),
+                "region": str(region),
                 "sector": str(sector),
                 "p0": float(cfg["p0"]),
                 "a": a,
@@ -555,7 +567,7 @@ def compute_obligor_metrics(
     cfg: Dict[str, object],
     quad: tuple[np.ndarray, np.ndarray],
 ) -> Dict[str, float]:
-    sector_row = scenario_sector[obligor["sector"]]
+    sector_row = scenario_sector[(obligor["region"], obligor["sector"])]
     scenario_params = SCENARIO_STRESS_PARAMS[str(sector_row["scenario"])]
     thetas = np.array([sector_row["theta_1"], sector_row["theta_2"], sector_row["theta_3"]], dtype=float)
     theta_scale = float(sector_row.get("theta_scale", 1.0))
@@ -759,6 +771,7 @@ def summarize_scenario(rows: List[Dict[str, float]], scenario_name: str) -> Dict
         "effective_obligors": round(effective_obligors, 3),
         "top_20_capital_share": round(top_20_share, 6),
         "top_allocated_sector": top_sector_by_capital(rows),
+        "top_allocated_region": top_region_by_capital(rows),
         "total_capital": round(total_capital, 6),
         "source_scope": ", ".join(sorted({str(row["source_scope"]) for row in rows})),
     }
@@ -771,6 +784,15 @@ def top_sector_by_capital(rows: List[Dict[str, float]]) -> str:
     if not sector_totals:
         return ""
     return max(sector_totals.items(), key=lambda item: item[1])[0]
+
+
+def top_region_by_capital(rows: List[Dict[str, float]]) -> str:
+    region_totals: Dict[str, float] = {}
+    for row in rows:
+        region_totals[row["region"]] = region_totals.get(row["region"], 0.0) + row["capital_allocation"]
+    if not region_totals:
+        return ""
+    return max(region_totals.items(), key=lambda item: item[1])[0]
 
 
 def summarize_sanity(rows: List[Dict[str, float]], scenario_name: str, cfg: Dict[str, object]) -> Dict[str, object]:
@@ -825,6 +847,33 @@ def summarize_sector_allocations(rows: List[Dict[str, float]], scenario_name: st
         )
 
     summary_rows.sort(key=lambda row: (-row["total_capital"], row["sector"]))
+    return summary_rows
+
+
+def summarize_region_allocations(rows: List[Dict[str, float]], scenario_name: str) -> List[Dict[str, object]]:
+    grouped: Dict[str, List[Dict[str, float]]] = {}
+    for row in rows:
+        grouped.setdefault(row["region"], []).append(row)
+
+    summary_rows: List[Dict[str, object]] = []
+    for region, items in grouped.items():
+        total_capital = float(sum(item["capital_allocation"] for item in items))
+        if total_capital <= 0.0:
+            continue
+        summary_rows.append(
+            {
+                "scenario": scenario_name,
+                "region": region,
+                "obligor_count": len(items),
+                "total_capital": round(total_capital, 6),
+                "avg_pd": round(float(np.mean([item["pd"] for item in items])), 6),
+                "avg_mu_theta": round(float(np.mean([item["mu_theta"] for item in items])), 6),
+                "avg_eta": round(float(np.mean([item["eta"] for item in items])), 6),
+                "avg_score": round(float(np.mean([item["score"] for item in items])), 6),
+            }
+        )
+
+    summary_rows.sort(key=lambda row: (-row["total_capital"], row["region"]))
     return summary_rows
 
 
@@ -1010,15 +1059,16 @@ def run_analysis(project_root: Path | str, config: Dict[str, object] | None = No
     scenario_summary: List[Dict[str, object]] = []
     sanity_summary: List[Dict[str, object]] = []
     top_sector_allocations: Dict[str, List[Dict[str, object]]] = {}
+    top_region_allocations: Dict[str, List[Dict[str, object]]] = {}
     loss_summary: List[Dict[str, object]] = []
     loss_distribution_rows: List[Dict[str, object]] = []
     source_notes: List[str] = []
 
     for offset, scenario_name in enumerate(("DAPS", "DiRe", "HWTP", "SWUC"), start=1):
         scenario_sector = {
-            row["sector"]: row
+            (row["region"], row["sector"]): row
             for row in scenario_inputs[scenario_name]["sector_rows"]
-            if row["sector"] in sector_list
+            if (row["region"], row["sector"]) in sector_list
         }
         rng = np.random.default_rng(int(cfg["seed"]) + 100 * offset)
         scenario_rows: List[Dict[str, float]] = []
@@ -1041,6 +1091,7 @@ def run_analysis(project_root: Path | str, config: Dict[str, object] | None = No
         scenario_summary.append(summarize_scenario(scenario_rows, scenario_name))
         sanity_summary.append(summarize_sanity(scenario_rows, scenario_name, cfg))
         top_sector_allocations[scenario_name] = summarize_sector_allocations(scenario_rows, scenario_name)
+        top_region_allocations[scenario_name] = summarize_region_allocations(scenario_rows, scenario_name)
         loss_rows, loss_stats = simulate_loss_distribution(
             scenario_rows,
             scenario_name,
@@ -1063,6 +1114,7 @@ def run_analysis(project_root: Path | str, config: Dict[str, object] | None = No
         "scenario_summary": scenario_summary,
         "sanity_summary": sanity_summary,
         "top_sector_allocations": top_sector_allocations,
+        "top_region_allocations": top_region_allocations,
         "loss_summary": loss_summary,
         "loss_distribution_rows": loss_distribution_rows,
         "obligor_rows": flat_rows,
@@ -1140,6 +1192,11 @@ def write_outputs(results: Dict[str, object], output_dir: Path | str) -> None:
         output_dir / "top_sector_allocations.csv",
         [row for scenario in results["top_sector_allocations"].values() for row in scenario],
     )
+    if "top_region_allocations" in results:
+        write_csv(
+            output_dir / "top_region_allocations.csv",
+            [row for scenario in results["top_region_allocations"].values() for row in scenario],
+        )
     if "r_sensitivity_rows" in results:
         write_csv(output_dir / "r_sensitivity_summary.csv", list(results["r_sensitivity_rows"]))
     write_csv(output_dir / "loss_distribution_samples.csv", list(results["loss_distribution_rows"]))
@@ -1157,6 +1214,7 @@ def write_outputs(results: Dict[str, object], output_dir: Path | str) -> None:
         "loss_given_default": float(results["config"]["loss_given_default"]),
         "loss_engine": "t-factor loss simulation with scenario-specific regime jumps, LGD stress, and cascade amplification",
         "scenario_stress_design": "tail-aware sector aggregation, nonzero physical EPL, nonlinear PD stress multiplier",
+        "portfolio_design": "synthetic 5,000-firm sector-region portfolio built on shared region-sector entities across scenarios",
     }
     if "r_sensitivity_rows" in results:
         notes["sensitivity_rate_grid"] = [float(row["risk_free_rate"]) for row in results["r_sensitivity_rows"][::len(SCENARIO_ORDER)]]

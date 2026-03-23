@@ -24,6 +24,18 @@ The current version is no longer just a direct recreation of that setup. It is n
 
 ## Main Updates Since The Initial Version
 
+### 0. Added a region-aware portfolio layer
+
+The latest version no longer treats firms as sector-only synthetic obligors.
+
+It now builds a synthetic portfolio over shared `region x sector` entities that exist across all four scenarios. This was added mainly to address the earlier problem that `DAPS` and `DiRe` looked too similar when everything was compressed into a global sector-only portfolio.
+
+The region-aware version now:
+- assigns each synthetic firm both a region and a sector
+- maps scenario shocks to `(region, sector)` instead of just `sector`
+- keeps the allocation summaries by sector
+- adds region allocation summaries through [top_region_allocations.csv](/Users/koroushemari/Documents/thesis/outputs/python_allocation/top_region_allocations.csv)
+
 ### 1. Moved from the early R prototype to a Python workflow
 
 The current working pipeline is Python-based and centered on:
